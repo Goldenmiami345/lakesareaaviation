@@ -96,3 +96,8 @@ test("a single-engine course can't be assigned to the Apache by airplane either"
   const r = applyRates({ assign: { [CFI]: "Piper Apache PA-23-160#N4383P" } });
   assert.equal(r.config.assign?.[CFI], undefined);
 });
+test("visitors see only the airplane type, not the tail number, for a course priced with one plane", () => {
+  const r = withPlanePrice({ [CFI]: "Cessna 172#N6717A" }, "N6717A", 200);
+  assert.ok(opt(r, CFI).lineItems.every(l => !/N6717A/.test(l)));
+  assert.ok(opt(r, CFI).lineItems.some(l => /Cessna 172 rental/.test(l)));
+});

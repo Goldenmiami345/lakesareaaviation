@@ -30,6 +30,8 @@ export const ownLineName = (line: string, reg: string) => `${line.slice(0, 60 - 
 /** "Cessna 172#N6717A" -> "Cessna 172" / "N6717A" ("" when the choice is a whole rate line). */
 export const refLine = (ref: string) => ref.split("#")[0]!;
 export const refReg = (ref: string) => { const i = ref.indexOf("#"); return i < 0 ? "" : ref.slice(i + 1); };
+/** What visitors see for a rate line: the airplane type only, never a tail number. */
+export const publicLine = (line: string) => line.replace(/ \([A-Z0-9-]{2,10}\)$/, "");
 export const planeRef = (line: string, reg: string) => `${line}#${reg}`;
 /** The rate line that prices a choice right now: the airplane's own line once it has one, else its shared line. */
 export function resolveRef(ref: string, lines: Iterable<string>) {
@@ -130,7 +132,7 @@ export function applyRates(raw: unknown = {}) {
         const oldHours = Number(m[1]); const hours = hoursOf[i] ?? oldHours; const what = m[2]!; const oldRate = Number(m[3]);
         const air = AIRCRAFT_LINE.exec(what);
         let rate = oldRate; let label = what;
-        if (air) { const plane = assigned ? resolveRef(assigned, lineNames) : DEFAULT_AIRCRAFT[air[1]!]!; rate = prepayOf(plane); if (assigned) label = `${plane} rental`; }
+        if (air) { const plane = assigned ? resolveRef(assigned, lineNames) : DEFAULT_AIRCRAFT[air[1]!]!; rate = prepayOf(plane); if (assigned && publicLine(plane) !== DEFAULT_AIRCRAFT[air[1]!]) label = `${publicLine(plane)} rental`; }
         else if (/instruction|ground school/i.test(what) && !/simulator/i.test(what) && INSTRUCTION_BY_SLUG[p.slug]) rate = instrOf(INSTRUCTION_BY_SLUG[p.slug]!);
         delta += hours * rate - oldHours * oldRate;
         if (hours !== oldHours || label !== what) renamed.set(`${oldHours} hours ${what}`, `${hours} hours ${label}`);

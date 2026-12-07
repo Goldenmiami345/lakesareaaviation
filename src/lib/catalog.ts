@@ -2,7 +2,7 @@
 // (site-data.ts) plus what the owner added, minus what the owner hid (site_catalog.catalog).
 // Hiding never deletes, so anything hidden comes back in one click.
 import { fleet as baseFleet, programs as basePrograms, specialtyCourses as baseCourses, type FleetRole, type Program, type SpecialtyCourse, type SpecialtyKind } from "./site-data";
-import { FLEET_RATE_ROW, fleetRate, isMultiEngineLine, numOf, ownLineName, pricedLine, rateKey, resolveRef, usdOf, type AppliedRates } from "./rates-engine";
+import { FLEET_RATE_ROW, fleetRate, isMultiEngineLine, numOf, ownLineName, pricedLine, publicLine, rateKey, resolveRef, usdOf, type AppliedRates } from "./rates-engine";
 
 export type Plane = (typeof baseFleet)[number] & { rateRow?: string | undefined; added?: boolean; photos?: string[]; edited?: boolean };
 /** Owner changes to any airplane (published or added). Only fields that differ are kept;
@@ -180,7 +180,7 @@ export function priceBlocks(fee: number, blocks: ProgramBlock[], r: AppliedRates
   const details: string[] = [];
   for (const b of blocks) {
     const air = b.what === "rental" ? resolveRef(b.aircraft, r.rentalRates.map(x => x.aircraft)) : "";
-    const what = b.what === "rental" ? `${air} rental` : `${b.what === "flight" ? "flight" : "ground"} instruction`;
+    const what = b.what === "rental" ? `${publicLine(air)} rental` : `${b.what === "flight" ? "flight" : "ground"} instruction`;
     const rate = b.what === "rental" ? numOf(r.rentalRates.find(x => x.aircraft === air)?.prepay ?? "0") : numOf(r.instructionRates.find(x => x.label === b.instruction)?.rate ?? "0");
     total += b.hours * rate;
     items.push(`${b.hours} hours ${what} at $${rate}/hr: ${usdOf(b.hours * rate)}`);
