@@ -6,7 +6,8 @@ export type RatesConfig = {
   rental?: Record<string, { regular: number; prepay: number }>;
   instruction?: Record<string, number>;
   other?: Record<string, string>;
-  /** Course option name -> aircraft row (rentalRates[].aircraft) used for its rental hours. */
+  /** Course option name -> what prices its rental hours: a rate line ("Cessna 172") or one
+   *  airplane on it ("Cessna 172#N6717A", follows that airplane if it gets its own price). */
   assign?: Record<string, string>;
   /** Rental-rate lines the owner added (a new airplane, or one airplane given its own price). */
   extraRental?: ExtraRental[];
@@ -23,6 +24,20 @@ export type ExtraRental = { aircraft: string; names: string; regular: number; pr
 const num = (s: string) => Number(s.replace(/[^0-9.]/g, "")) || 0;
 const usd = (n: number) => `$${Math.round(n).toLocaleString("en-US")}`;
 const ok = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n) && n >= 0 && n <= 100000;
+
+/** One airplane given its own price gets this rate line name. */
+export const ownLineName = (line: string, reg: string) => `${line.slice(0, 60 - reg.length - 3)} (${reg})`;
+/** "Cessna 172#N6717A" -> "Cessna 172" / "N6717A" ("" when the choice is a whole rate line). */
+export const refLine = (ref: string) => ref.split("#")[0]!;
+export const refReg = (ref: string) => { const i = ref.indexOf("#"); return i < 0 ? "" : ref.slice(i + 1); };
+export const planeRef = (line: string, reg: string) => `${line}#${reg}`;
+/** The rate line that prices a choice right now: the airplane's own line once it has one, else its shared line. */
+export function resolveRef(ref: string, lines: Iterable<string>) {
+  const set = lines instanceof Set ? lines as Set<string> : new Set(lines);
+  const base = refLine(ref); const reg = refReg(ref);
+  if (reg) { const own = ownLineName(base, reg); if (set.has(own)) return own; }
+  return base;
+}
 
 /** Drop anything malformed so a bad save can never break a page. */
 export function cleanConfig(raw: unknown): RatesConfig {
@@ -51,10 +66,10 @@ export function cleanConfig(raw: unknown): RatesConfig {
   for (const r of otherRates) { const v = c.other?.[r.label]; if (typeof v === "string" && v.trim() && v.length <= 40) out.other![r.label] = v.trim(); }
   const names = new Set([...rentalRates.map(r => r.aircraft), ...extra.map(e => e.aircraft)]);
   for (const [k, v] of Object.entries(c.assign ?? {})) {
-    if (typeof v !== "string" || !names.has(v)) continue;
+    if (typeof v !== "string" || !names.has(refLine(v)) || (v.includes("#") && !/^[A-Z0-9-]{2,10}$/.test(refReg(v)))) continue;
     const o = programs.flatMap(p => p.options).find(x => x.name === k);
     const d = o ? defaultAircraftFor(o.lineItems) : null;
-    if (d && isMultiEngineLine(v, extra) !== isMultiEngineLine(d)) continue; // never a twin for a single-engine course, or the reverse
+    if (d && isMultiEngineLine(resolveRef(v, names), extra) !== isMultiEngineLine(d)) continue; // never a twin for a single-engine course, or the reverse
     out.assign![k] = v;
   }
   return out;
@@ -96,6 +111,7 @@ export function applyRates(raw: unknown = {}) {
     ...(c.extraRental ?? []).map(e => ({ aircraft: e.aircraft, names: e.names, regular: usd(e.regular), prepay: usd(e.prepay), added: true as const }))];
   const instruction = instructionRates.map(r => { const v = c.instruction![r.label]; return v !== undefined ? { ...r, rate: usd(v) } : r; });
   const other = otherRates.map(r => { const v = c.other![r.label]; return v ? { ...r, rate: v } : r; });
+  const lineNames = new Set(rental.map(r => r.aircraft));
   const prepayOf = (aircraft: string) => num(rental.find(r => r.aircraft === aircraft)?.prepay ?? "0");
   const instrOf = (label: string) => num(instruction.find(r => r.label === label)?.rate ?? "0");
 
@@ -114,7 +130,7 @@ export function applyRates(raw: unknown = {}) {
         const oldHours = Number(m[1]); const hours = hoursOf[i] ?? oldHours; const what = m[2]!; const oldRate = Number(m[3]);
         const air = AIRCRAFT_LINE.exec(what);
         let rate = oldRate; let label = what;
-        if (air) { const plane = assigned ?? DEFAULT_AIRCRAFT[air[1]!]!; rate = prepayOf(plane); if (assigned) label = `${plane} rental`; }
+        if (air) { const plane = assigned ? resolveRef(assigned, lineNames) : DEFAULT_AIRCRAFT[air[1]!]!; rate = prepayOf(plane); if (assigned) label = `${plane} rental`; }
         else if (/instruction|ground school/i.test(what) && !/simulator/i.test(what) && INSTRUCTION_BY_SLUG[p.slug]) rate = instrOf(INSTRUCTION_BY_SLUG[p.slug]!);
         delta += hours * rate - oldHours * oldRate;
         if (hours !== oldHours || label !== what) renamed.set(`${oldHours} hours ${what}`, `${hours} hours ${label}`);
@@ -256,3 +272,20 @@ export function parseLine(line: string) {
 export const parseFee = (line: string) => { const m = FEE_LINE.exec(line); return m ? num(m[1]!) : null; };
 /** The rate line that prices a published course option's rental hours right now. */
 export const pricedWith = (r: AppliedRates, option: string, lineItems: string[]) => r.config.assign?.[option] ?? defaultAircraftFor(lineItems);
+/** The rate line whose price a published course option uses right now. */
+export const pricedLine = (r: AppliedRates, option: string, lineItems: string[]) => { const ref = pricedWith(r, option, lineItems); return ref ? resolveRef(ref, r.rentalRates.map(x => x.aircraft)) : null; };
+export type PlaneRefInfo = { registration: string; nickname?: string | undefined; rateRow?: string | undefined };
+/** Picker choices for a course: each allowed rate line, then each airplane on it. */
+export function planeChoicesFor(lineItems: string[], extra: ExtraRental[], planes: PlaneRefInfo[], r: AppliedRates) {
+  const out: { value: string; label: string }[] = [];
+  const price = (line: string) => { const row = r.rentalRates.find(x => x.aircraft === line); return row ? ` · ${row.prepay}/hr` : ""; };
+  const tag = (p: PlaneRefInfo) => `${p.registration}${p.nickname ? ` “${p.nickname}”` : ""}`;
+  for (const line of aircraftChoicesFor(lineItems, extra)) {
+    const on = planes.filter(p => p.rateRow === line);
+    const own = extra.some(e => e.aircraft === line);
+    if (own) { out.push({ value: line, label: `${line}${on[0]?.nickname ? ` “${on[0].nickname}”` : ""}${price(line)}` }); continue; }
+    out.push({ value: line, label: `Any ${line}${price(line)}` });
+    for (const p of on) out.push({ value: planeRef(line, p.registration), label: `${line} ${tag(p)}${price(line)}` });
+  }
+  return out;
+}

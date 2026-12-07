@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { allPlanes, buildProgram, editPlane, fieldsOf, originalPlane, planePriceChange, PLANE_LIMITS, priceBlocks, REG, resetPlane, slugify, type CoursePricing, type PlaneFields, type PlanePrice, type AddedCourse, type AddedPlane, type AddedProgram, type Catalog, type ProgramBlock } from "@/lib/catalog";
-import { aircraftChoicesFor, applyRates, numOf, parseFee, parseLine, pricedWith, rateKey, withRateDrafts, type AppliedRates, type ExtraRental, type RatesConfig } from "@/lib/rates-engine";
+import { planeChoicesFor, planeRef, pricedLine, resolveRef, applyRates, numOf, parseFee, parseLine, pricedWith, rateKey, withRateDrafts, type AppliedRates, type ExtraRental, type RatesConfig } from "@/lib/rates-engine";
 import { editStore, useEditState } from "@/lib/edit-store";
 import { useCatalog } from "@/lib/use-catalog";
 import type { Plane } from "@/lib/catalog";
@@ -130,6 +130,11 @@ export function PlaneForm({ rates, taken, onSubmit, onCancel, onDraft }: { rates
 /** Hours of rental and instruction, each priced from the Rates table. Shared by programs and courses. */
 function BlocksEditor({ blocks, setBlocks, applied, defaultAircraft }: { blocks: ProgramBlock[]; setBlocks: (f: (b: ProgramBlock[]) => ProgramBlock[]) => void; applied: AppliedRates; defaultAircraft: string }) {
   const firstInstr = applied.instructionRates[0]?.label ?? "";
+  const { catalog: cat } = useCatalog();
+  const rentalChoices = useMemo(() => { const planes = allPlanes(cat, applied); return applied.rentalRates.flatMap(r => {
+    if ("added" in r) return [{ value: r.aircraft, label: r.aircraft }];
+    return [{ value: r.aircraft, label: `Any ${r.aircraft}` }, ...planes.filter(p => p.rateRow === r.aircraft).map(p => ({ value: planeRef(r.aircraft, p.registration), label: `${r.aircraft} ${p.registration}${p.nickname ? ` “${p.nickname}”` : ""}` }))];
+  }); }, [cat, applied]);
   const upd = (i: number, b: Partial<ProgramBlock> & { what?: ProgramBlock["what"] }) => setBlocks(list => list.map((x, j) => {
     if (j !== i) return x;
     const what = b.what ?? x.what; const hours = b.hours ?? x.hours;
@@ -138,7 +143,7 @@ function BlocksEditor({ blocks, setBlocks, applied, defaultAircraft }: { blocks:
   }));
   return <>
     {blocks.map((b, i) => {
-      const rLine = b.what === "rental" ? applied.rentalRates.find(r => r.aircraft === b.aircraft) : undefined;
+      const rLine = b.what === "rental" ? applied.rentalRates.find(r => r.aircraft === resolveRef(b.aircraft, applied.rentalRates.map(x => x.aircraft))) : undefined;
       const iLine = b.what === "rental" ? undefined : applied.instructionRates.find(r => r.label === b.instruction);
       const line = rLine ? `${rLine.aircraft} · ${rLine.prepay}/hr prepay` : iLine ? `${iLine.label} · ${iLine.rate}/hr` : "";
       return <div key={i} className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 sm:grid-cols-[4.5rem_auto_minmax(0,1fr)_auto] sm:items-center">
@@ -146,7 +151,7 @@ function BlocksEditor({ blocks, setBlocks, applied, defaultAircraft }: { blocks:
         <button type="button" aria-label="Remove line" onClick={() => setBlocks(l => l.filter((_, j) => j !== i))} className="col-start-2 row-start-1 grid size-10 place-items-center text-muted-foreground hover:text-destructive sm:col-start-4"><Trash2 className="size-4" /></button>
         <select aria-label="Kind" className={`${select} col-span-2 row-start-2 sm:col-span-1 sm:col-start-2 sm:row-start-1`} value={b.what} onChange={e => upd(i, { what: e.target.value as ProgramBlock["what"] })}><option value="rental">hrs rental</option><option value="flight">hrs flight instr.</option><option value="ground">hrs ground instr.</option></select>
         {b.what === "rental"
-          ? <select aria-label="Aircraft" className={`${selectFit} col-span-2 row-start-3 justify-self-stretch sm:col-span-1 sm:col-start-3 sm:row-start-1 sm:justify-self-start`} value={b.aircraft} onChange={e => upd(i, { aircraft: e.target.value } as Partial<ProgramBlock>)}>{applied.rentalRates.map(r => <option key={r.aircraft} value={r.aircraft}>{r.aircraft}</option>)}</select>
+          ? <select aria-label="Aircraft" className={`${selectFit} col-span-2 row-start-3 justify-self-stretch sm:col-span-1 sm:col-start-3 sm:row-start-1 sm:justify-self-start`} value={b.aircraft} onChange={e => upd(i, { aircraft: e.target.value } as Partial<ProgramBlock>)}>{rentalChoices.map(c => <option key={c.value} value={c.value}>{c.label}</option>)}</select>
           : <select aria-label="Instruction rate" className={`${selectFit} col-span-2 row-start-3 justify-self-stretch sm:col-span-1 sm:col-start-3 sm:row-start-1 sm:justify-self-start`} value={b.instruction} onChange={e => upd(i, { instruction: e.target.value } as Partial<ProgramBlock>)}>{applied.instructionRates.map(r => <option key={r.label} value={r.label}>{r.short}</option>)}</select>}
         {line && <p className="col-span-2 row-start-4 text-xs text-muted-foreground sm:col-span-4 sm:row-start-2">{line}</p>}
       </div>;
@@ -216,6 +221,8 @@ export function PublishedProgramForm({ program, rates, onSave, onCancel, onDraft
   const after = useMemo(() => applyRates(withRateDrafts(rates, drafts)), [rates, drafts]);
   useEffect(() => { onDraft?.(drafts); }, [drafts]); // eslint-disable-line react-hooks/exhaustive-deps
   const put = (k: string, v: string) => setDrafts(d => ({ ...d, [k]: v }));
+  const { catalog: cat } = useCatalog();
+  const fleetAll = useMemo(() => allPlanes(cat, after), [cat, after]);
   const live = after.programs.find(p => p.slug === program.slug) ?? program;
   const worked = program.options.some(o => o.lineItems.some(l => parseLine(l)));
   const changed = JSON.stringify(withRateDrafts(rates, drafts)) !== JSON.stringify(withRateDrafts(rates, {}));
@@ -226,13 +233,13 @@ export function PublishedProgramForm({ program, rates, onSave, onCancel, onDraft
     <TopActions errors={errors} onCancel={onCancel} onSubmit={save} label="Save changes" icon={<Save className="size-4" />} />
     {program.options.map((o, j) => {
       const lo = live.options[j] ?? o;
-      const choices = aircraftChoicesFor(o.lineItems, after.config.extraRental);
+      const choices = planeChoicesFor(o.lineItems, after.config.extraRental ?? [], fleetAll, after);
       const plane = pricedWith(after, o.name, o.lineItems);
       const was = before.programs.find(p => p.slug === program.slug)?.options[j]?.estimatedCost;
-      return <Section key={o.name} title={o.name} open={j === 0} summary={`${lo.estimatedCost}${plane ? ` · priced with ${plane}` : ""}`}>
+      return <Section key={o.name} title={o.name} open={j === 0} summary={`${lo.estimatedCost}${plane ? ` · priced with ${choices.find(c => c.value === plane)?.label.split(" · ")[0] ?? plane}` : ""}`}>
         {choices.length > 1 && <Field label="Airplane its rental hours are priced with" note="Most courses use the Cessna 172. Multi-engine courses can only use a twin.">
           <select className={`${selectFit} justify-self-start`} value={plane ?? ""} onChange={e => put(rateKey.assign(o.name), e.target.value)}>
-            {choices.map(a => { const r = after.rentalRates.find(x => x.aircraft === a); return <option key={a} value={a}>{a}{r ? ` · ${r.prepay}/hr` : ""}</option>; })}
+            {choices.map(c => <option key={c.value} value={c.value}>{c.label}</option>)}
           </select></Field>}
         <ul className="grid gap-2">{o.lineItems.map((line, i) => {
           const fee = parseFee(line); const p = parseLine(line); const shown = lo.lineItems[i] ?? line;
@@ -381,7 +388,7 @@ export function PlaneEditForm({ plane, original, rates, planes, onSave, onReset,
   const save = () => onSave({ ...f, name: f.name.trim(), nickname: f.nickname.trim(), use: f.use.trim(), note: f.note.trim(), specs: f.specs.map(([k, v]) => [k.trim(), v.trim()] as [string, string]).filter(([k, v]) => k && v) }, change);
   const label = (p: Plane) => `${p.registration}${p.nickname ? ` “${p.nickname}”` : ""}`;
   const sharers = planes.filter(p => p.registration !== reg && p.rateRow === f.rateRow);
-  const courses = basePrograms.flatMap(p => p.options).filter(o => f.rateRow && pricedWith(applied, o.name, o.lineItems) === f.rateRow).map(o => o.name);
+  const courses = basePrograms.flatMap(p => p.options).filter(o => f.rateRow && pricedLine(applied, o.name, o.lineItems) === f.rateRow).map(o => o.name);
   const typeLabel = { trainer: "Trainer", twin: "Twin", tailwheel: "Tailwheel" }[f.role];
   const priceSummary = line ? `${priceChanged ? `$${price.regular} / $${price.prepay} (unsaved)` : `${line.regular} regular / ${line.prepay} prepay`} · ${f.rateRow}` : "No published price";
 

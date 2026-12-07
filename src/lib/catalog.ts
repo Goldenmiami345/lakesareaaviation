@@ -2,7 +2,7 @@
 // (site-data.ts) plus what the owner added, minus what the owner hid (site_catalog.catalog).
 // Hiding never deletes, so anything hidden comes back in one click.
 import { fleet as baseFleet, programs as basePrograms, specialtyCourses as baseCourses, type FleetRole, type Program, type SpecialtyCourse, type SpecialtyKind } from "./site-data";
-import { FLEET_RATE_ROW, fleetRate, isMultiEngineLine, numOf, rateKey, usdOf, type AppliedRates } from "./rates-engine";
+import { FLEET_RATE_ROW, fleetRate, isMultiEngineLine, numOf, ownLineName, pricedLine, rateKey, resolveRef, usdOf, type AppliedRates } from "./rates-engine";
 
 export type Plane = (typeof baseFleet)[number] & { rateRow?: string | undefined; added?: boolean; photos?: string[]; edited?: boolean };
 /** Owner changes to any airplane (published or added). Only fields that differ are kept;
@@ -179,8 +179,9 @@ export function priceBlocks(fee: number, blocks: ProgramBlock[], r: AppliedRates
   const items: string[] = fee ? [`Course fee: ${usdOf(fee)}`] : [];
   const details: string[] = [];
   for (const b of blocks) {
-    const what = b.what === "rental" ? `${b.aircraft} rental` : `${b.what === "flight" ? "flight" : "ground"} instruction`;
-    const rate = b.what === "rental" ? numOf(r.rentalRates.find(x => x.aircraft === b.aircraft)?.prepay ?? "0") : numOf(r.instructionRates.find(x => x.label === b.instruction)?.rate ?? "0");
+    const air = b.what === "rental" ? resolveRef(b.aircraft, r.rentalRates.map(x => x.aircraft)) : "";
+    const what = b.what === "rental" ? `${air} rental` : `${b.what === "flight" ? "flight" : "ground"} instruction`;
+    const rate = b.what === "rental" ? numOf(r.rentalRates.find(x => x.aircraft === air)?.prepay ?? "0") : numOf(r.instructionRates.find(x => x.label === b.instruction)?.rate ?? "0");
     total += b.hours * rate;
     items.push(`${b.hours} hours ${what} at $${rate}/hr: ${usdOf(b.hours * rate)}`);
     details.push(`${b.hours} hours ${what}`);
@@ -240,7 +241,7 @@ export function withoutName(list: string, name: string) {
   if (!names.includes(name) || names.length < 2) return list;
   return joinNames(names.filter(n => n !== name));
 }
-export const ownLineName = (line: string, reg: string) => `${line.slice(0, 60 - reg.length - 3)} (${reg})`;
+export { ownLineName };
 /** Rate edits (rateKey -> value, for withRateDrafts or the visual editor) and the rate line the
  *  airplane ends up on. */
 export function planePriceChange(c: Catalog, r: AppliedRates, reg: string, line: string, price: PlanePrice): { drafts: Record<string, string>; rateRow: string } {
@@ -255,4 +256,19 @@ export function planePriceChange(c: Catalog, r: AppliedRates, reg: string, line:
   const drafts: Record<string, string> = { [rateKey.newRow(own)]: JSON.stringify({ names: plane.nickname ? `“${plane.nickname}”` : reg, regular: price.regular, prepay: price.prepay, ...(twin ? { twin: true } : {}) }) };
   if (plane.nickname && !("added" in row)) { const rest = withoutName(row.names, plane.nickname); if (rest !== row.names) drafts[rateKey.names(line)] = rest; }
   return { drafts, rateRow: own };
+}
+
+/** Rate line -> every program and course whose price it sets right now (for "Used by" tags). */
+export function usedByLines(c: Catalog, r: AppliedRates): Record<string, string[]> {
+  const out: Record<string, string[]> = {};
+  const add = (line: string | null, name: string) => { if (line && !(out[line] ??= []).includes(name)) out[line]!.push(name); };
+  const lines = r.rentalRates.map(x => x.aircraft);
+  for (const p of basePrograms) if (!c.hidden.programs.includes(p.slug)) for (const o of p.options) if (o.lineItems.some(l => /rental at \$/.test(l))) add(pricedLine(r, o.name, o.lineItems), o.name);
+  for (const p of c.programs) if (!c.hidden.programs.includes(p.slug)) for (const b of p.blocks) if (b.what === "rental") add(resolveRef(b.aircraft, lines), p.name);
+  for (const [slug, pr] of Object.entries(c.coursePricing ?? {})) {
+    if (c.hidden.courses.includes(slug)) continue;
+    const name = [...baseCourses, ...c.courses].find(x => x.slug === slug)?.name ?? slug;
+    for (const b of pr.blocks) if (b.what === "rental") add(resolveRef(b.aircraft, lines), name);
+  }
+  return out;
 }

@@ -73,3 +73,26 @@ test("a course with no hours and no fee has no price (stays 'In your training pl
   const c = setCoursePricing(EMPTY_CATALOG, "complex", { fee: 0, blocks: [{ hours: 0, what: "rental", aircraft: "Cessna 172" }] });
   assert.equal(allCourses(c, r0).find(x => x.slug === "complex")!.price, undefined);
 });
+
+// Owner (2026-12-06): pick the exact airplane a course is priced with; its price change flows into the course.
+const CFI = "Certified Flight Instructor";
+const cfiRentalHours = () => { const l = opt(r0, CFI).lineItems.find(x => /Cessna 172 rental/.test(x))!; return Number(/^(\d+)/.exec(l)![1]); };
+const withPlanePrice = (assign: Record<string, string>, reg: string, prepay: number) => {
+  const r = applyRates({ assign });
+  const p = plane(EMPTY_CATALOG, r, reg);
+  const { drafts } = planePriceChange(EMPTY_CATALOG, r, reg, p.rateRow!, { regular: prepay + 10, prepay, scope: "plane" });
+  return applyRates(withRateDrafts({ assign }, drafts));
+};
+const dollars = (s: string) => Number(s.replace(/[^\d]/g, ""));
+test("CFI priced with N6717A follows N6717A's own new price ($175 -> $200 prepay)", () => {
+  const r = withPlanePrice({ [CFI]: "Cessna 172#N6717A" }, "N6717A", 200);
+  assert.equal(dollars(opt(r, CFI).estimatedCost) - dollars(opt(r0, CFI).estimatedCost), cfiRentalHours() * 25);
+});
+test("CFI priced with N6717A ignores another 172's own price", () => {
+  const r = withPlanePrice({ [CFI]: "Cessna 172#N6717A" }, "N8570B", 200);
+  assert.equal(opt(r, CFI).estimatedCost, opt(r0, CFI).estimatedCost);
+});
+test("a single-engine course can't be assigned to the Apache by airplane either", () => {
+  const r = applyRates({ assign: { [CFI]: "Piper Apache PA-23-160#N4383P" } });
+  assert.equal(r.config.assign?.[CFI], undefined);
+});

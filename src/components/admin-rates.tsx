@@ -2,7 +2,9 @@ import { useEffect, useMemo, useState } from "react";
 import { Eye, History, RotateCcw, Save } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
-import { aircraftChoicesFor, applyRates, cleanConfig, defaultAircraftFor, rateImpact, type RatesConfig } from "@/lib/rates-engine";
+import { applyRates, cleanConfig, defaultAircraftFor, planeChoicesFor, rateImpact, type RatesConfig } from "@/lib/rates-engine";
+import { useCatalog, useFleet } from "@/lib/use-catalog";
+import { usedByLines } from "@/lib/catalog";
 import { instructionRates, otherRates, programs } from "@/lib/site-data";
 import { resetLiveRates } from "@/lib/use-live-rates";
 import type { Json } from "@/integrations/supabase/types";
@@ -34,6 +36,8 @@ export function AdminRates() {
   }
   useEffect(() => { void load(); }, []);
 
+  const { catalog } = useCatalog();
+  const { all: fleet } = useFleet();
   const base = useMemo(() => applyRates(saved), [saved]);
   const next = useMemo(() => applyRates(draft), [draft]);
   const impact = rateImpact(base, next);
@@ -52,14 +56,15 @@ export function AdminRates() {
     setBusy(false);
   }
 
-  const optionsWithPlane = programs.flatMap(p => p.options.map(o => ({ name: o.name, def: defaultAircraftFor(o.lineItems), choices: aircraftChoicesFor(o.lineItems, next.config.extraRental) }))).filter(o => o.def && o.choices.length > 1);
+  const optionsWithPlane = programs.flatMap(p => p.options.map(o => ({ name: o.name, def: defaultAircraftFor(o.lineItems), choices: planeChoicesFor(o.lineItems, next.config.extraRental ?? [], fleet, next) }))).filter(o => o.def && o.choices.length > 1);
+  const usedBy = usedByLines(catalog, next);
 
   return <div>
     <p className="text-sm text-muted-foreground">Nothing goes live until you press Save, and every save can be undone below.</p>
 
     <h3 className="mt-6 text-xs font-bold uppercase tracking-[0.16em] text-muted-foreground">Aircraft rental, per hour (regular / prepay)</h3>
     {/* Phones: the airplane name on its own line, the two prices side by side under it. */}
-    <div className="mt-2 grid grid-cols-[minmax(0,1fr)] gap-3 sm:gap-2">{next.rentalRates.map(r => { const v = rentalOf(r.aircraft); return <div key={r.aircraft} className="grid grid-cols-2 items-center gap-x-3 gap-y-1.5 border-b border-border pb-3 text-sm last:border-0 sm:flex sm:justify-between sm:gap-2 sm:border-0 sm:pb-0"><span className="col-span-2 min-w-0 break-words font-semibold sm:flex-1 sm:font-normal">{r.aircraft}{"added" in r && <span className="block text-xs font-normal text-muted-foreground">Own price line · {r.names}</span>}</span>
+    <div className="mt-2 grid grid-cols-[minmax(0,1fr)] gap-3 sm:gap-2">{next.rentalRates.map(r => { const v = rentalOf(r.aircraft); return <div key={r.aircraft} className="grid grid-cols-2 items-center gap-x-3 gap-y-1.5 border-b border-border pb-3 text-sm last:border-0 sm:flex sm:justify-between sm:gap-2 sm:border-0 sm:pb-0"><span className="col-span-2 min-w-0 break-words font-semibold sm:flex-1 sm:font-normal">{r.aircraft}{"added" in r && <span className="block text-xs font-normal text-muted-foreground">Own price line · {r.names}</span>}{usedBy[r.aircraft]?.length ? <span className="mt-1 flex flex-wrap gap-1 font-normal">{usedBy[r.aircraft]!.map(n => <span key={n} className="border border-primary/40 bg-primary/10 px-1.5 py-0.5 text-[11px] leading-tight text-foreground">{n}</span>)}</span> : null}</span>
       <label className="grid gap-1 text-xs text-muted-foreground sm:block"><span className="sm:sr-only">Regular $/hr</span><input type="number" inputMode="decimal" min={0} max={5000} className={`${field} w-full text-sm text-foreground sm:w-24`} value={v.regular} onChange={e => setRental(r.aircraft, "regular", Number(e.target.value))} aria-label={`${r.aircraft} regular`} /></label>
       <label className="grid gap-1 text-xs text-muted-foreground sm:block"><span className="sm:sr-only">Prepay $/hr</span><input type="number" inputMode="decimal" min={0} max={5000} className={`${field} w-full text-sm text-foreground sm:w-24`} value={v.prepay} onChange={e => setRental(r.aircraft, "prepay", Number(e.target.value))} aria-label={`${r.aircraft} prepay`} /></label></div>; })}</div>
     <p className="mt-1 text-xs text-muted-foreground">Course estimates use the prepay rate.</p>
@@ -75,8 +80,8 @@ export function AdminRates() {
     <h3 className="mt-6 text-xs font-bold uppercase tracking-[0.16em] text-muted-foreground">Airplane each course is priced with</h3>
     <div className="mt-2 grid grid-cols-[minmax(0,1fr)] gap-2">{optionsWithPlane.map(o => <label key={o.name} className="flex flex-col gap-1.5 text-sm sm:flex-row sm:items-center sm:justify-between sm:gap-2"><span className="min-w-0">{o.name}</span>
       <select className="h-11 w-auto max-w-full min-w-0 shrink-0 justify-self-start border sm:h-10 border-input bg-background px-2 outline-none focus:border-primary" value={draft.assign?.[o.name] ?? o.def!} onChange={e => setDraft(d => { const a = { ...d.assign }; if (e.target.value === o.def) delete a[o.name]; else a[o.name] = e.target.value; return { ...d, assign: a }; })}>
-        {o.choices.map(a => <option key={a} value={a}>{a}</option>)}</select></label>)}</div>
-    <p className="mt-1 text-xs text-muted-foreground">Multi-engine courses always use the Apache. Change a program's hours under Fleet & courses.</p>
+        {o.choices.map(a => <option key={a.value} value={a.value}>{a.label}</option>)}</select></label>)}</div>
+    <p className="mt-1 text-xs text-muted-foreground">Pick a specific airplane and the course follows that airplane's price, even after you give it its own price. The tags under each airplane show which courses it prices. Multi-engine courses always use the Apache.</p>
 
     <div className="mt-6 border border-border bg-secondary p-4">
       <p className="text-xs font-bold uppercase tracking-[0.16em]">What this changes</p>
