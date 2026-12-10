@@ -68,7 +68,7 @@ export function AdminContent() {
 
   async function write(content: Record<string, string>, n: string, done: string) {
     setBusy(true); setMsg("");
-    const { error } = await supabase.from("site_content").update({ content: content as Json, note: n || null }).eq("id", "current");
+    const { error } = await supabase.from("site_content").update({ content: content as NonNullable<Json>, note: n || null }).eq("id", "current");
     if (error) setMsg(error.message); else { setMsg(done); setNote(""); resetSiteContent(); await load(); }
     setBusy(false);
   }

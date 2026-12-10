@@ -1,12 +1,13 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useState, type FormEvent } from "react";
-import { ArrowUpRight, Check, CircleDollarSign, LogOut, Palette, PencilLine, Plane, Search, SlidersHorizontal, type LucideIcon } from "lucide-react";
+import { ArrowUpRight, Check, CircleDollarSign, LogOut, Palette, PencilLine, Plane, Search, SlidersHorizontal, Users, type LucideIcon } from "lucide-react";
 import { parseMobileJourneyMode, type MobileJourneyMode } from "@/lib/story-nav";
 import { parseDesktopJourneyMode, type DesktopJourneyMode } from "@/lib/use-site-settings";
 import { Button } from "@/components/ui/button";
 import { AdminRates } from "@/components/admin-rates";
 import { AdminContent } from "@/components/admin-content";
 import { AdminCatalog } from "@/components/admin-catalog";
+import { AdminAccess } from "@/components/admin-access";
 import { EDIT_PAGES, groupPages } from "@/lib/edit-pages";
 import { editStore } from "@/lib/edit-store";
 import { MAP_MODEL_AIRCRAFT } from "@/lib/map-models";
@@ -33,6 +34,7 @@ export const Route = createFileRoute("/admin")({
 function AdminPage() {
   const [user, setUser] = useState<User | null>(null);
   const [isAdmin, setIsAdmin] = useState(false);
+  const [isOwner, setIsOwner] = useState(false);
   const [theme, setTheme] = useState<AccentTheme>("blue");
   const [journey, setJourney] = useState<MobileJourneyMode>("scroll");
   const [desktopJourney, setDesktopJourney] = useState<DesktopJourneyMode>("scroll");
@@ -53,9 +55,9 @@ function AdminPage() {
     const refresh = async () => {
       const { data: auth } = await supabase.auth.getUser();
       setUser(auth.user ?? null);
-      const [{ data: setting }, { data: role }] = await Promise.all([
+      const [{ data: setting }, { data: roles }] = await Promise.all([
         supabase.from("site_settings").select("accent_theme, mobile_journey_mode, desktop_journey_mode, show_3d_models, map_3d_models, map_3d_aircraft").eq("id", "brand").single(),
-        auth.user ? supabase.from("user_roles").select("id").eq("user_id", auth.user.id).eq("role", "admin").maybeSingle() : Promise.resolve({ data: null }),
+        auth.user ? supabase.from("user_roles").select("role").eq("user_id", auth.user.id) : Promise.resolve({ data: null }),
       ]);
       if (setting?.accent_theme === "blue" || setting?.accent_theme === "orange") setTheme(setting.accent_theme);
       setJourney(parseMobileJourneyMode(setting?.mobile_journey_mode));
@@ -63,7 +65,11 @@ function AdminPage() {
       setFleetModels(setting?.show_3d_models === true);
       setMapModels(setting?.map_3d_models === true);
       setMapRegs(setting?.map_3d_aircraft ?? []);
-      setIsAdmin(Boolean(role));
+      let admin = Boolean(roles?.some(r => r.role === "admin"));
+      // A pending invite for this email turns on the first time the account opens /admin.
+      if (auth.user && !admin) admin = (await supabase.rpc("accept_admin_invite")).data === true;
+      setIsAdmin(admin);
+      setIsOwner(admin && Boolean(roles?.some(r => r.role === "owner")));
     };
     void refresh();
     const { data } = supabase.auth.onAuthStateChange(() => { void refresh(); });
@@ -77,14 +83,6 @@ function AdminPage() {
     const password = String(form.get("password") ?? "");
     const { error } = await supabase.auth.signInWithPassword({ email, password });
     setMessage(error?.message ?? "Signed in."); setBusy(false);
-  }
-
-  async function claimAdmin() {
-    setBusy(true); setMessage("");
-    const { data, error } = await supabase.rpc("claim_first_admin");
-    setMessage(error?.message ?? (data ? "This account is now the site administrator." : "An administrator already exists."));
-    if (data) setIsAdmin(true);
-    setBusy(false);
   }
 
   async function changeTheme(next: AccentTheme) {
@@ -155,14 +153,16 @@ function AdminPage() {
           </Button>
         </> : <>
           <div className="mt-4 flex items-center justify-between gap-4 text-sm"><span className="truncate text-muted-foreground">{user.email}</span><Button variant="ghost" size="sm" onClick={() => supabase.auth.signOut()}><LogOut /> Sign out</Button></div>
-          <div className="mt-8 border border-border bg-secondary p-5"><p className="text-sm leading-relaxed">If this is the first account connected to the site, claim administrator access below.</p><Button disabled={busy} className="mt-4 rounded-none" onClick={claimAdmin}>Claim administrator access</Button></div>
+          <div className="mt-8 border border-border bg-secondary p-5"><p className="text-sm leading-relaxed">You don't have access yet. Ask the site owner to add your email.</p></div>
         </>}
         {message && <p className="mt-5 text-sm text-muted-foreground" role="status">{message}</p>}
       </div>
     </div>
   </main>;
 
-  const current = SECTIONS.find(x => x.id === tab)!;
+  // The Admins section exists only for the owner; the database refuses it to everyone else too.
+  const sections = SECTIONS.filter(x => !x.ownerOnly || isOwner);
+  const current = sections.find(x => x.id === tab) ?? sections[0]!;
   return <div className="min-h-screen bg-secondary text-foreground [--form-sticky-top:calc(7rem+1px)] md:[--form-sticky-top:3.5rem]">
     {/* Top bar: who you are, the site, the editor. */}
     <header className="sticky top-0 z-40 bg-ink text-background">
@@ -175,16 +175,16 @@ function AdminPage() {
         </div>
       </div>
       {/* Phones and tablets: the sections as a row of tabs. */}
-      <nav aria-label="Admin sections" className="grid grid-cols-4 border-t border-background/15 md:hidden">
-        {SECTIONS.map(x => <button key={x.id} type="button" onClick={() => go(x.id)} aria-current={tab === x.id ? "page" : undefined} className={`flex min-h-14 flex-col items-center justify-center gap-1 border-b-2 px-1 text-[11px] font-semibold leading-tight ${tab === x.id ? "border-primary text-background" : "border-transparent text-background/65"}`}><x.icon className="size-4" /> {x.short}</button>)}
+      <nav aria-label="Admin sections" className={`grid ${sections.length === 5 ? "grid-cols-5" : "grid-cols-4"} border-t border-background/15 md:hidden`}>
+        {sections.map(x => <button key={x.id} type="button" onClick={() => go(x.id)} aria-current={current.id === x.id ? "page" : undefined} className={`flex min-h-14 flex-col items-center justify-center gap-1 border-b-2 px-1 text-[11px] font-semibold leading-tight ${current.id === x.id ? "border-primary text-background" : "border-transparent text-background/65"}`}><x.icon className="size-4" /> {x.short}</button>)}
       </nav>
     </header>
     <div className="mx-auto flex max-w-[1400px]">
       {/* Computers: a sidebar with what each section is for. */}
       <aside className="sticky top-14 hidden h-[calc(100vh-3.5rem)] w-72 shrink-0 flex-col border-r border-border bg-background md:flex">
         <nav aria-label="Admin sections" className="grid gap-1 p-3">
-          {SECTIONS.map(x => <button key={x.id} type="button" onClick={() => go(x.id)} aria-current={tab === x.id ? "page" : undefined} className={`group flex min-h-16 items-start gap-3 border-l-2 px-3 py-3 text-left ${tab === x.id ? "border-primary bg-secondary" : "border-transparent hover:bg-secondary/60"}`}>
-            <x.icon className={`mt-0.5 size-5 shrink-0 ${tab === x.id ? "text-primary-text" : "text-muted-foreground"}`} />
+          {sections.map(x => <button key={x.id} type="button" onClick={() => go(x.id)} aria-current={current.id === x.id ? "page" : undefined} className={`group flex min-h-16 items-start gap-3 border-l-2 px-3 py-3 text-left ${current.id === x.id ? "border-primary bg-secondary" : "border-transparent hover:bg-secondary/60"}`}>
+            <x.icon className={`mt-0.5 size-5 shrink-0 ${current.id === x.id ? "text-primary-text" : "text-muted-foreground"}`} />
             <span><span className="block text-sm font-semibold">{x.label}</span><span className="mt-0.5 block text-xs leading-snug text-muted-foreground">{x.hint}</span></span>
           </button>)}
         </nav>
@@ -200,10 +200,11 @@ function AdminPage() {
           <p className="mt-2 max-w-2xl text-sm text-muted-foreground">{current.intro}</p>
           {message && <p className="mt-5 border border-border bg-background px-4 py-3 text-sm" role="status">{message}</p>}
           <div className="mt-6 sm:mt-8">
-            {tab === "edit" && <EditSiteTab />}
-            {tab === "catalog" && <Panel><AdminCatalog /></Panel>}
-            {tab === "prices" && <Panel><AdminRates /></Panel>}
-            {tab === "settings" && <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
+            {current.id === "edit" && <EditSiteTab />}
+            {current.id === "admins" && isOwner && <Panel><AdminAccess onTransferred={email => { setIsOwner(false); go("edit"); setMessage(`${email} is now the site owner. You are still an admin.`); }} /></Panel>}
+            {current.id === "catalog" && <Panel><AdminCatalog /></Panel>}
+            {current.id === "prices" && <Panel><AdminRates /></Panel>}
+            {current.id === "settings" && <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
               <Panel title="Accent color" text="The color of buttons and highlights across the site.">
                 <div className="grid grid-cols-2 gap-3">
                   {(["blue", "orange"] as const).map(option => <Button key={option} disabled={busy} variant={theme === option ? "default" : "outline"} className="h-auto min-h-20 rounded-none p-4" onClick={() => changeTheme(option)}><span className={`size-5 rounded-full ${option === "blue" ? "theme-swatch-blue" : "theme-swatch-orange"}`} /> <span>{option === "blue" ? "Royal blue" : "Original orange"}</span>{theme === option && <Check />}</Button>)}
@@ -242,12 +243,13 @@ function AdminPage() {
   </div>;
 }
 
-type SectionId = "edit" | "catalog" | "prices" | "settings";
-const SECTIONS: { id: SectionId; icon: LucideIcon; label: string; short: string; hint: string; intro: string }[] = [
+type SectionId = "edit" | "catalog" | "prices" | "settings" | "admins";
+const SECTIONS: { id: SectionId; icon: LucideIcon; label: string; short: string; hint: string; intro: string; ownerOnly?: boolean }[] = [
   { id: "edit", icon: PencilLine, label: "Pages & photos", short: "Pages", hint: "Change words and photos on any page", intro: "Open a page in the visual editor, then click any outlined text, price or photo to change it. Nothing goes live until you press Publish." },
   { id: "catalog", icon: Plane, label: "Fleet & courses", short: "Fleet", hint: "Add or hide airplanes, programs and courses", intro: "Add a new airplane, training program or specialty course, or hide one. Hidden items stay saved so you can bring them back." },
   { id: "prices", icon: CircleDollarSign, label: "Prices", short: "Prices", hint: "Rental, instruction and fees", intro: "Change a rate once and every course and page that uses it updates. You see what changes before you save." },
   { id: "settings", icon: SlidersHorizontal, label: "Appearance", short: "Appearance", hint: "Color, home page style, 3D airplanes", intro: "These switches change the whole site for every visitor as soon as you click them." },
+  { id: "admins", icon: Users, label: "Admins", short: "Admins", hint: "Who can sign in to this admin", intro: "You are the site owner. Only you can see this section and decide who has access to the admin.", ownerOnly: true },
 ];
 
 const openEditor = (path: string) => { editStore.start(); window.location.assign(path); };

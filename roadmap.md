@@ -124,3 +124,6 @@
 - [x] Specialty courses get optional pricing: fee, rental hours (default C172), flight and ground instruction; price shows on the course page.
 - [x] Hide / Bring back feels glitchy: fix the jump.
 - [x] Make the admin (all four sections, forms, history, visual editor bar) comfortable on phones.
+
+## Admin access (2026-12-10)
+- [x] Site owner controls the admin list: owner role (exactly one, golden@golden.miami until handoff), owner-only Admins section (add by email, pending invites, remove, transfer ownership, activity log), "claim administrator access" removed, all enforced in the database with tests (src/lib/admin-access.test.ts). Not published.

@@ -128,9 +128,9 @@ export default function SiteEditor() {
   async function write(next: { content?: Record<string, string> | undefined; rates?: object | undefined; catalog?: object | undefined }, note: string, done: string) {
     setBusy(true); setMsg("");
     const results = await Promise.all([
-      next.content ? supabase.from("site_content").update({ content: next.content as Json, note }).eq("id", "current") : null,
-      next.rates ? supabase.from("site_rates").update({ config: next.rates as Json, note }).eq("id", "current") : null,
-      next.catalog ? supabase.from("site_catalog").update({ catalog: next.catalog as Json, note }).eq("id", "current") : null,
+      next.content ? supabase.from("site_content").update({ content: next.content as NonNullable<Json>, note }).eq("id", "current") : null,
+      next.rates ? supabase.from("site_rates").update({ config: next.rates as NonNullable<Json>, note }).eq("id", "current") : null,
+      next.catalog ? supabase.from("site_catalog").update({ catalog: next.catalog as NonNullable<Json>, note }).eq("id", "current") : null,
     ]);
     const error = results.find(r => r?.error)?.error;
     if (error) setMsg(error.message);

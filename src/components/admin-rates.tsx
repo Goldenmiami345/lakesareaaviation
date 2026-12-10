@@ -51,7 +51,7 @@ export function AdminRates() {
 
   async function write(config: RatesConfig, n: string, done: string) {
     setBusy(true); setMsg("");
-    const { error } = await supabase.from("site_rates").update({ config: config as Json, note: n || null }).eq("id", "current");
+    const { error } = await supabase.from("site_rates").update({ config: config as NonNullable<Json>, note: n || null }).eq("id", "current");
     if (error) setMsg(error.message); else { setMsg(done); setNote(""); resetLiveRates(); await load(); }
     setBusy(false);
   }

@@ -51,8 +51,8 @@ export function AdminCatalog() {
     const before = { cat, rates };
     if (next.catalog) setCat(next.catalog);
     if (next.rates) setRates(next.rates);
-    const error = (next.catalog ? (await supabase.from("site_catalog").update({ catalog: next.catalog as unknown as Json, note }).eq("id", "current")).error : null)
-      ?? (next.rates ? (await supabase.from("site_rates").update({ config: next.rates as Json, note }).eq("id", "current")).error : null);
+    const error = (next.catalog ? (await supabase.from("site_catalog").update({ catalog: next.catalog as unknown as NonNullable<Json>, note }).eq("id", "current")).error : null)
+      ?? (next.rates ? (await supabase.from("site_rates").update({ config: next.rates as NonNullable<Json>, note }).eq("id", "current")).error : null);
     if (error) { setCat(before.cat); setRates(before.rates); setMsg({ text: `Not saved: ${error.message}`, error: true }); }
     else { setMsg({ text: `${note}. Saved, everyone sees it now.` }); setAdding(null); setEditing(null); resetCatalog(); if (next.rates) resetLiveRates(); await load(); }
     busyRef.current = false; setBusy(false);

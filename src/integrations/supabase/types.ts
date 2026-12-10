@@ -14,23 +14,74 @@ export type Database = {
   }
   public: {
     Tables: {
+      admin_audit: {
+        Row: {
+          action: string
+          actor_email: string | null
+          actor_id: string | null
+          created_at: string
+          id: string
+          target_email: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          action: string
+          actor_email?: string | null
+          actor_id?: string | null
+          created_at?: string
+          id?: string
+          target_email?: string | null
+        }
+        Update: {
+          action?: string
+          actor_email?: string | null
+          actor_id?: string | null
+          created_at?: string
+          id?: string
+          target_email?: string | null
+        }
+        Relationships: []
+      }
+      admin_invites: {
+        Row: {
+          created_at: string
+          email: string
+          id: string
+          invited_by: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          email: string
+          id?: string
+          invited_by?: string | null
+        }
+        Update: {
+          created_at?: string
+          email?: string
+          id?: string
+          invited_by?: string | null
+        }
+        Relationships: []
+      }
       site_catalog: {
         Row: {
-          catalog: Json
+          catalog: NonNullable<Json>
           id: string
           note: string | null
           updated_at: string
           updated_by: string | null
         }
+        ComputedFields: never
         Insert: {
-          catalog?: Json
+          catalog?: NonNullable<Json>
           id: string
           note?: string | null
           updated_at?: string
           updated_by?: string | null
         }
         Update: {
-          catalog?: Json
+          catalog?: NonNullable<Json>
           id?: string
           note?: string | null
           updated_at?: string
@@ -40,15 +91,16 @@ export type Database = {
       }
       site_catalog_history: {
         Row: {
-          catalog: Json
+          catalog: NonNullable<Json>
           id: string
           note: string | null
           replaced_at: string
           saved_at: string
           saved_by: string | null
         }
+        ComputedFields: never
         Insert: {
-          catalog: Json
+          catalog: NonNullable<Json>
           id?: string
           note?: string | null
           replaced_at?: string
@@ -56,7 +108,7 @@ export type Database = {
           saved_by?: string | null
         }
         Update: {
-          catalog?: Json
+          catalog?: NonNullable<Json>
           id?: string
           note?: string | null
           replaced_at?: string
@@ -67,21 +119,22 @@ export type Database = {
       }
       site_content: {
         Row: {
-          content: Json
+          content: NonNullable<Json>
           id: string
           note: string | null
           updated_at: string
           updated_by: string | null
         }
+        ComputedFields: never
         Insert: {
-          content?: Json
+          content?: NonNullable<Json>
           id: string
           note?: string | null
           updated_at?: string
           updated_by?: string | null
         }
         Update: {
-          content?: Json
+          content?: NonNullable<Json>
           id?: string
           note?: string | null
           updated_at?: string
@@ -91,15 +144,16 @@ export type Database = {
       }
       site_content_history: {
         Row: {
-          content: Json
+          content: NonNullable<Json>
           id: string
           note: string | null
           replaced_at: string
           saved_at: string
           saved_by: string | null
         }
+        ComputedFields: never
         Insert: {
-          content: Json
+          content: NonNullable<Json>
           id?: string
           note?: string | null
           replaced_at?: string
@@ -107,7 +161,7 @@ export type Database = {
           saved_by?: string | null
         }
         Update: {
-          content?: Json
+          content?: NonNullable<Json>
           id?: string
           note?: string | null
           replaced_at?: string
@@ -118,21 +172,22 @@ export type Database = {
       }
       site_rates: {
         Row: {
-          config: Json
+          config: NonNullable<Json>
           id: string
           note: string | null
           updated_at: string
           updated_by: string | null
         }
+        ComputedFields: never
         Insert: {
-          config?: Json
+          config?: NonNullable<Json>
           id: string
           note?: string | null
           updated_at?: string
           updated_by?: string | null
         }
         Update: {
-          config?: Json
+          config?: NonNullable<Json>
           id?: string
           note?: string | null
           updated_at?: string
@@ -142,15 +197,16 @@ export type Database = {
       }
       site_rates_history: {
         Row: {
-          config: Json
+          config: NonNullable<Json>
           id: string
           note: string | null
           replaced_at: string
           saved_at: string
           saved_by: string | null
         }
+        ComputedFields: never
         Insert: {
-          config: Json
+          config: NonNullable<Json>
           id?: string
           note?: string | null
           replaced_at?: string
@@ -158,7 +214,7 @@ export type Database = {
           saved_by?: string | null
         }
         Update: {
-          config?: Json
+          config?: NonNullable<Json>
           id?: string
           note?: string | null
           replaced_at?: string
@@ -182,6 +238,7 @@ export type Database = {
           updated_at: string
           updated_by: string | null
         }
+        ComputedFields: never
         Insert: {
           accent_theme?: string
           desktop_journey_mode?: string
@@ -236,6 +293,7 @@ export type Database = {
           target_start_date: string | null
           training_days: number
         }
+        ComputedFields: never
         Insert: {
           aircraft_note?: string | null
           airport_pickup?: boolean
@@ -286,16 +344,23 @@ export type Database = {
       }
       user_roles: {
         Row: {
+          added_by: string | null
+          created_at: string | null
           id: string
           role: Database["public"]["Enums"]["app_role"]
           user_id: string
         }
+        ComputedFields: never
         Insert: {
+          added_by?: string | null
+          created_at?: string | null
           id?: string
           role: Database["public"]["Enums"]["app_role"]
           user_id: string
         }
         Update: {
+          added_by?: string | null
+          created_at?: string | null
           id?: string
           role?: Database["public"]["Enums"]["app_role"]
           user_id?: string
@@ -307,7 +372,17 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
-      claim_first_admin: { Args: never; Returns: boolean }
+      accept_admin_invite: {
+        Args: Record<PropertyKey, never>
+        Returns: boolean
+      }
+      add_admin_by_email: { Args: { _email: string }; Returns: string }
+      admin_log: {
+        Args: { _action: string; _actor: string; _target_email: string }
+        Returns: undefined
+      }
+      admin_require_owner: { Args: Record<PropertyKey, never>; Returns: string }
+      cancel_admin_invite: { Args: { _email: string }; Returns: undefined }
       has_role: {
         Args: {
           _role: Database["public"]["Enums"]["app_role"]
@@ -315,10 +390,23 @@ export type Database = {
         }
         Returns: boolean
       }
+      list_admins: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          added_at: string
+          added_by_email: string
+          email: string
+          kind: string
+          role: string
+          user_id: string
+        }[]
+      }
       recent_lead_count: { Args: { _ip_hash: string }; Returns: number }
+      remove_admin: { Args: { _user_id: string }; Returns: undefined }
+      transfer_ownership: { Args: { _email: string }; Returns: undefined }
     }
     Enums: {
-      app_role: "admin" | "moderator" | "user"
+      app_role: "admin" | "moderator" | "user" | "owner"
     }
     CompositeTypes: {
       [_ in never]: never
@@ -446,7 +534,7 @@ export type CompositeTypes<
 export const Constants = {
   public: {
     Enums: {
-      app_role: ["admin", "moderator", "user"],
+      app_role: ["admin", "moderator", "user", "owner"],
     },
   },
 } as const
